@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8" />
+  <title>EPL — Gerador de Cartões</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <style>
+    :root{
+      --card-w: 95mm;   /* largura do cartão no print (2 por linha em A4) */
+      --card-h: 60mm;   /* altura do cartão no print (3 por página em A4) */
+      --gap: 8mm;       /* espaçamento entre cartões no print */
+    }
+
+    /* ——— Estilos (ecrã) ——— */
+    body{ font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 20px; }
+    h2{ margin: 0 0 10px 0; }
+    .toolbar{ display:flex; gap:8px; align-items:center; margin: 10px 0 16px; }
+    .toolbar button{ padding:8px 12px; border:1px solid #d1d5db; border-radius:8px; background:#fff; cursor:pointer; }
+    .toolbar button:hover{ background:#f3f4f6; }
+    #status{ color:#6b7280; margin-left:8px; }
+
+    #grid{
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      gap: 12px;
+    }
+
+    .card{
+      border: 1px solid #1f2937;
+      border-radius: 12px;
+      padding: 12px;
+      height: 210px;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      place-items: center;
+      text-align: center;
+    }
+
+    .hdr{ display:flex; align-items:center; justify-content:center; gap:8px; }
+    .hdr img{ height:40px; }
+    .title{ font-weight:700; }
+
+    .qr canvas{ display:block; margin:auto; }
+    .meta{ font-size:14px; }
+
+    /* ——— Estilos (impressão) ——— */
+    @page{
+      size: A4 portrait;
+      margin: 10mm;
+    }
+
+    @media print{
+      /* esconder tudo o que não é grade/cartões */
+      h2, .toolbar { display:none !important; }
+
+      body{ margin:0; }
+      #grid{
+        display: grid !important;
+        grid-template-columns: repeat(2, var(--card-w));
+        gap: var(--gap);
+        justify-content: space-between;
+      }
+
+      .card{
+        width: var(--card-w);
+        height: var(--card-h);
+        padding: 10px;
+        border-radius: 10px;
+        page-break-inside: avoid;
+      }
+
+      /* QR um bocadinho maior no print */
+      .qr canvas{ width: 150px !important; height: 150px !important; }
+    }
+  </style>
+</head>
+<body>
+  <h2>Gerador de Cartões EPL</h2>
+
+  <div class="toolbar">
+    <button id="btnLoad">Carregar da API</button>
+    <button onclick="window.print()">Imprimir / PDF</button>
+    <span id="status"></span>
+  </div>
+
+  <div id="grid"></div>
+
+  <!-- QRCode lib -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.1/build/qrcode.min.js"></script>
+  <script>
+    // 👉 Ajusta para o *teu* endpoint
+    const SYNC_URL = 'https://fkhwopujeiqujtarubme.supabase.co/functions/v1/super-task';
+    // Logo (qualquer URL; se já tiveres um definitivo, mete aqui)
+    const LOGO_URL = 'https://www.epluanda.pt/wp-content/themes/epl/images/EPL-CELP.svg';
+
+    const statusEl = document.getElementById('status');
+    const grid = document.getElementById('grid');
+    document.getElementById('btnLoad').addEventListener('click', loadData);
+
+    async function loadData(){
+      try{
+        statusEl.textContent = 'A carregar…';
+        const r = await fetch(SYNC_URL, {
+          method: 'GET',
+          mode: 'cors',
+          cache: 'no-store'
+        });
+        if(!r.ok){
+          throw new Error(`HTTP ${r.status}`);
+        }
+        const { allow } = await r.json();
+        statusEl.textContent = `Carregados ${allow.length} cartão(ões).`;
+        renderCards(allow);
+      }catch(err){
+        console.error(err);
+        statusEl.textContent = 'Erro ao carregar: ' + (err.message || err);
+      }
+    }
+
+    function renderCards(list){
+      grid.innerHTML = '';
+
+      // opcional: ordena por matrícula (ou troca para validade)
+      list.sort((a,b)=>String(a.plate).localeCompare(String(b.plate)));
+
+      list.forEach((rec, i)=>{
+        const { plate, validUntil, brand, color } = rec;
+
+        // cartão
+        const el = document.createElement('div');
+        el.className = 'card';
+        el.innerHTML = `
+          <div class="hdr">
+            <img src="${LOGO_URL}" alt="EPL" />
+            <div class="title">Acesso Autorizado — EPL</div>
+          </div>
+          <div class="qr"><canvas id="qr_${i}" width="140" height="140"></canvas></div>
+          <div class="meta"><b>${plate}</b></div>
+        `;
+        grid.appendChild(el);
+
+        // conteúdo textual do QR (é o que aparece no telemóvel ao ler)
+        const qrText =
+          `Matrícula: ${plate}\n` +
+          `Validade: ${validUntil}\n` +
+          `Marca: ${brand || '—'}\n` +
+          `Cor: ${color || '—'}`;
+
+        const canvas = document.getElementById('qr_'+i);
+        QRCode.toCanvas(canvas, qrText, { width: 140, margin: 1 });
+      });
+    }
+  </script>
+</body>
+</html>
